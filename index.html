@@ -6,12 +6,12 @@
 const gc=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,o){return gc.call(this,t,/webgl/.test(t)?{...o,preserveDrawingBuffer:true}:o)};
 const raf=requestAnimationFrame.bind(window);window.requestAnimationFrame=c=>window.inXR?setTimeout(()=>c(performance.now()),16):raf(c);</script>
 </head><body>
-<label id="b">+ Add ROM<input id="f" type="file" hidden></label><div id="game"></div>
+<label id="b">Loading…<input id="f" type="file" hidden></label><div id="game"></div>
 <script type="module">
 import*as T from'three';
 const C={nes:'nes',sfc:'snes',smc:'snes',gba:'gba',gb:'gb',gbc:'gb',n64:'n64',z64:'n64',v64:'n64',nds:'nds',md:'segaMD',gen:'segaMD',sms:'segaMS'};
-let rom,core,held,open=0,t=0,cv,prev={};
-f.onchange=()=>{const x=f.files[0];if(!x)return;core=C[x.name.split('.').pop().toLowerCase()];if(!core)return b.firstChild.data='Unsupported ROM';rom=URL.createObjectURL(x);go().catch(()=>{b.firstChild.data='▶ Start';b.onclick=e=>{e.preventDefault();go()}})};
+let rom,core,held,open=0,t=0,cv,prev={};b.firstChild.data='+ Add ROM';
+f.onchange=()=>{const x=f.files[0];if(!x)return;core=C[x.name.split('.').pop().toLowerCase()];if(!core)return b.firstChild.data='Unsupported ROM';rom=URL.createObjectURL(x);b.firstChild.data='▶ Start';b.onclick=e=>{e.preventDefault();go().catch(e=>b.firstChild.data='Error: '+e.message)}};
 
 const r=new T.WebGLRenderer({antialias:true,alpha:true});r.xr.enabled=true;r.setClearColor(0,0);r.domElement.style.display='none';document.body.append(r.domElement);
 const sc=new T.Scene(),cam=new T.PerspectiveCamera(),M=c=>new T.MeshStandardMaterial({color:c,roughness:.35});
@@ -53,6 +53,8 @@ r.setAnimationLoop(()=>{if(open){t=Math.min(t+.02,1);lid.rotation.x=-2.2*t;win.s
 if(!cv&&(cv=document.querySelector('#game canvas'))){u.m.value=new T.CanvasTexture(cv);u.m.value.colorSpace=T.SRGBColorSpace}
 if(cv)u.m.value.needsUpdate=true;pad()}r.render(sc,cam)});
 
-async function go(){const m=await navigator.xr.isSessionSupported('immersive-ar')?'immersive-ar':'immersive-vr';
-const x=await navigator.xr.requestSession(m,{optionalFeatures:['local-floor']});window.inXR=1;x.onend=()=>window.inXR=0;r.xr.setReferenceSpaceType('local-floor');r.xr.setSession(x)}
+const req=m=>navigator.xr.requestSession(m,{optionalFeatures:['local-floor']});
+async function go(){if(!navigator.xr)throw Error('WebXR not available');
+const x=await req('immersive-ar').catch(()=>req('immersive-vr'));window.inXR=1;x.onend=()=>{window.inXR=0;b.firstChild.data='▶ Start'};r.xr.setReferenceSpaceType('local-floor');await r.xr.setSession(x)}
+window.onerror=m=>b.firstChild.data='Error: '+m;
 </script></body></html>
