@@ -1,0 +1,58 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Cartridge MR</title>
+<link rel="manifest" href="manifest.json">
+<style>body{margin:0;background:#000;display:grid;place-items:center;height:100vh}#b{padding:28px 56px;border-radius:40px;background:#fff1;color:#fff;font:600 32px sans-serif;cursor:pointer;backdrop-filter:blur(8px)}#game{position:fixed;left:0;top:0;width:640px;height:480px;opacity:0;pointer-events:none}</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js"}}</script>
+<script>// keep emulator running + readable while in XR
+const gc=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,o){return gc.call(this,t,/webgl/.test(t)?{...o,preserveDrawingBuffer:true}:o)};
+const raf=requestAnimationFrame.bind(window);window.requestAnimationFrame=c=>window.inXR?setTimeout(()=>c(performance.now()),16):raf(c);</script>
+</head><body>
+<label id="b">+ Add ROM<input id="f" type="file" hidden></label><div id="game"></div>
+<script type="module">
+import*as T from'three';
+const C={nes:'nes',sfc:'snes',smc:'snes',gba:'gba',gb:'gb',gbc:'gb',n64:'n64',z64:'n64',v64:'n64',nds:'nds',md:'segaMD',gen:'segaMD',sms:'segaMS'};
+let rom,core,held,open=0,t=0,cv,prev={};
+f.onchange=()=>{const x=f.files[0];if(!x)return;core=C[x.name.split('.').pop().toLowerCase()];if(!core)return b.firstChild.data='Unsupported ROM';rom=URL.createObjectURL(x);go().catch(()=>{b.firstChild.data='▶ Start';b.onclick=e=>{e.preventDefault();go()}})};
+
+const r=new T.WebGLRenderer({antialias:true,alpha:true});r.xr.enabled=true;r.setClearColor(0,0);r.domElement.style.display='none';document.body.append(r.domElement);
+const sc=new T.Scene(),cam=new T.PerspectiveCamera(),M=c=>new T.MeshStandardMaterial({color:c,roughness:.35});
+sc.add(new T.HemisphereLight(0xffffff,0x445566,3));
+
+// dock + cartridge (body, hinged lid, label)
+const dock=new T.Mesh(new T.BoxGeometry(.14,.05,.05),M(0x222233));dock.position.set(0,1,-.4);sc.add(dock);
+const cart=new T.Group(),lid=new T.Group(),lm=new T.Mesh(new T.BoxGeometry(.1,.04,.022),M(0xffc633));
+cart.add(new T.Mesh(new T.BoxGeometry(.1,.1,.02),M(0x6b3fd6)));lm.position.set(0,.02,.011);lid.add(lm);lid.position.set(0,.05,-.011);cart.add(lid);
+const lc=document.createElement('canvas');lc.width=256;lc.height=192;const x=lc.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,256,192);x.fillStyle='#6b3fd6';x.font='bold 64px sans-serif';x.textAlign='center';x.fillText('PLAY ▶',128,118);
+const lab=new T.Mesh(new T.PlaneGeometry(.08,.06),new T.MeshBasicMaterial({map:new T.CanvasTexture(lc)}));lab.position.z=.0105;cart.add(lab);
+cart.position.set(0,1.05,-.4);sc.add(cart);const home=cart.position.clone();
+
+// curved window with soft rounded glowing edges
+const g=new T.PlaneGeometry(1.2,.9,40,1),p=g.attributes.position,R=1.6;
+for(let i=0;i<p.count;i++){const a=p.getX(i)/R;p.setX(i,Math.sin(a)*R);p.setZ(i,R-Math.cos(a)*R)}
+const ph=document.createElement('canvas'),u={m:{value:new T.CanvasTexture(ph)},o:{value:0}};
+const win=new T.Mesh(g,new T.ShaderMaterial({uniforms:u,transparent:true,side:2,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+fragmentShader:`uniform sampler2D m;uniform float o;varying vec2 v;void main(){vec2 q=abs(v-.5)*vec2(1.333,1.)-vec2(.6167,.44);float d=length(max(q,0.))+min(max(q.x,q.y),0.)-.05;
+vec3 c=texture2D(m,v).rgb;c=mix(c,vec3(.45,.8,1.),smoothstep(.025,0.,abs(d+.012))*.7);gl_FragColor=vec4(c,smoothstep(0.,-.015,d)*o);}`}));
+win.visible=false;sc.add(win);
+
+const ctl=[0,1].map(i=>{const c=r.xr.getController(i);c.add(new T.Mesh(new T.SphereGeometry(.01),M(0xffffff)));sc.add(c);
+c.addEventListener('squeezestart',()=>{if(!open&&!held&&c.position.distanceTo(cart.position)<.15){c.attach(cart);held=c}});
+c.addEventListener('squeezeend',()=>{if(held==c){sc.attach(cart);held=null}});
+c.addEventListener('selectstart',()=>{if(held==c&&!open&&cart.position.distanceTo(home)>.12)start()});return c});
+
+function start(){open=1;Object.assign(window,{EJS_player:'#game',EJS_core:core,EJS_gameUrl:rom,EJS_startOnLoaded:true,EJS_pathtodata:'https://cdn.emulatorjs.org/stable/data/'});
+const e=document.createElement('script');e.src=EJS_pathtodata+'loader.js';document.body.append(e);
+const h=r.xr.getCamera(),d=new T.Vector3(0,0,-1.3).applyQuaternion(h.quaternion);d.y=0;win.position.copy(h.position).add(d);win.lookAt(h.position.x,win.position.y,h.position.z);win.visible=true}
+
+const st=(o,x,y)=>({[o]:Math.max(x,0),[o+1]:Math.max(-x,0),[o+2]:Math.max(y,0),[o+3]:Math.max(-y,0)});
+function pad(){const gm=window.EJS_emulator?.gameManager;if(!gm)return;
+for(const i of r.xr.getSession().inputSources){const gp=i.gamepad;if(!gp)continue;const b=gp.buttons.map(k=>+k.pressed),a=gp.axes,L=i.handedness=='left';
+const v=L?{10:b[0],12:b[1],9:b[4],3:b[5],2:b[3],4:+(a[3]<-.5),5:+(a[3]>.5),6:+(a[2]<-.5),7:+(a[2]>.5),...st(16,a[2],a[3])}:{11:b[0],13:b[1],8:b[4],0:b[5],15:b[3],...st(20,a[2],a[3])};
+for(const k in v){const n=k<16?v[k]:Math.round(v[k]*32767),id=i.handedness+k;if(prev[id]!==n){prev[id]=n;gm.simulateInput(0,+k,n)}}}}
+
+r.setAnimationLoop(()=>{if(open){t=Math.min(t+.02,1);lid.rotation.x=-2.2*t;win.scale.setScalar(.2+.8*t);u.o.value=t;
+if(!cv&&(cv=document.querySelector('#game canvas'))){u.m.value=new T.CanvasTexture(cv);u.m.value.colorSpace=T.SRGBColorSpace}
+if(cv)u.m.value.needsUpdate=true;pad()}r.render(sc,cam)});
+
+async function go(){const m=await navigator.xr.isSessionSupported('immersive-ar')?'immersive-ar':'immersive-vr';
+const x=await navigator.xr.requestSession(m,{optionalFeatures:['local-floor']});window.inXR=1;x.onend=()=>window.inXR=0;r.xr.setReferenceSpaceType('local-floor');r.xr.setSession(x)}
+</script></body></html>
