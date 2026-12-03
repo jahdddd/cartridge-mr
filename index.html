@@ -10,8 +10,14 @@ const raf=requestAnimationFrame.bind(window);window.requestAnimationFrame=c=>win
 <script type="module">
 import*as T from'three';
 const C={nes:'nes',sfc:'snes',smc:'snes',gba:'gba',gb:'gb',gbc:'gb',n64:'n64',z64:'n64',v64:'n64',nds:'nds',md:'segaMD',gen:'segaMD',sms:'segaMS'};
-let rom,core,held,open=0,t=0,cv,prev={};b.firstChild.data='+ Add ROM';
-f.onchange=()=>{const x=f.files[0];if(!x)return;core=C[x.name.split('.').pop().toLowerCase()];if(!core)return b.firstChild.data='Unsupported ROM';rom=URL.createObjectURL(x);b.firstChild.data='▶ Start';b.onclick=e=>{e.preventDefault();go().catch(e=>b.firstChild.data='Error: '+e.message)}};
+let rom,core,held,open=0,t=0,cv,prev={};
+// ROM is saved on the device (IndexedDB) so the app can start straight in MR
+const db=()=>new Promise(r=>{const q=indexedDB.open('cart',1);q.onupgradeneeded=()=>q.result.createObjectStore('r');q.onsuccess=()=>r(q.result)});
+const save=async x=>new Promise(async r=>{const t=(await db()).transaction('r','readwrite');t.objectStore('r').put(x,'rom');t.oncomplete=r});
+const load=async()=>new Promise(async r=>{const q=(await db()).transaction('r').objectStore('r').get('rom');q.onsuccess=()=>r(q.result)});
+const use=x=>(core=C[x.name.split('.').pop().toLowerCase()])&&(rom=URL.createObjectURL(x));
+const play=()=>{b.firstChild.data='▶ Start';b.onclick=e=>{e.preventDefault();go().catch(e=>b.firstChild.data='Error: '+e.message)}};
+f.onchange=async()=>{const x=f.files[0];if(!x)return;if(!use(x))return b.firstChild.data='Unsupported ROM';await save(x);play()};
 
 const r=new T.WebGLRenderer({antialias:true,alpha:true});r.xr.enabled=true;r.setClearColor(0,0);r.domElement.style.display='none';document.body.append(r.domElement);
 const sc=new T.Scene(),cam=new T.PerspectiveCamera(),M=c=>new T.MeshStandardMaterial({color:c,roughness:.35});
@@ -21,8 +27,9 @@ sc.add(new T.HemisphereLight(0xffffff,0x445566,3));
 const dock=new T.Mesh(new T.BoxGeometry(.14,.05,.05),M(0x222233));dock.position.set(0,1,-.4);sc.add(dock);
 const cart=new T.Group(),lid=new T.Group(),lm=new T.Mesh(new T.BoxGeometry(.1,.04,.022),M(0xffc633));
 cart.add(new T.Mesh(new T.BoxGeometry(.1,.1,.02),M(0x6b3fd6)));lm.position.set(0,.02,.011);lid.add(lm);lid.position.set(0,.05,-.011);cart.add(lid);
-const lc=document.createElement('canvas');lc.width=256;lc.height=192;const x=lc.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,256,192);x.fillStyle='#6b3fd6';x.font='bold 64px sans-serif';x.textAlign='center';x.fillText('PLAY ▶',128,118);
-const lab=new T.Mesh(new T.PlaneGeometry(.08,.06),new T.MeshBasicMaterial({map:new T.CanvasTexture(lc)}));lab.position.z=.0105;cart.add(lab);
+const txt=(s,w,h,bg,fg,px)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.fillStyle=bg;x.fillRect(0,0,w,h);x.fillStyle=fg;x.font=`bold ${px}px sans-serif`;x.textAlign='center';s.split('\n').forEach((l,i,a)=>x.fillText(l,w/2,h/2+(i-(a.length-1)/2)*px*1.3+px/3));return new T.MeshBasicMaterial({map:new T.CanvasTexture(c),transparent:true})};
+const lab=new T.Mesh(new T.PlaneGeometry(.08,.06),txt('PLAY ▶',256,192,'#fff','#6b3fd6',64));lab.position.z=.0105;cart.add(lab);
+const sign=new T.Mesh(new T.PlaneGeometry(1,.4),txt('No ROM yet.\nOpen Quest Browser and go to\njahdddd.github.io/cartridge-mr\nthen tap + Add ROM',1000,400,'#000a','#fff',48));sign.position.set(0,1.4,-1.2);sign.visible=false;sc.add(sign);
 cart.position.set(0,1.05,-.4);sc.add(cart);const home=cart.position.clone();
 
 // curved window with soft rounded glowing edges
@@ -54,7 +61,10 @@ if(!cv&&(cv=document.querySelector('#game canvas'))){u.m.value=new T.CanvasTextu
 if(cv)u.m.value.needsUpdate=true;pad()}r.render(sc,cam)});
 
 const req=m=>navigator.xr.requestSession(m,{optionalFeatures:['local-floor']});
-async function go(){if(!navigator.xr)throw Error('WebXR not available');
+async function go(){if(!navigator.xr)throw Error('WebXR not available');cart.visible=dock.visible=!!rom;sign.visible=!rom;
 const x=await req('immersive-ar').catch(()=>req('immersive-vr'));window.inXR=1;x.onend=()=>{window.inXR=0;b.firstChild.data='▶ Start'};r.xr.setReferenceSpaceType('local-floor');await r.xr.setSession(x)}
 window.onerror=m=>b.firstChild.data='Error: '+m;
+// on launch: load the saved ROM, then go straight into MR if this browser allows it (the app does, a normal tab needs a tap)
+const s=await load().catch(()=>0);s&&use(s);b.firstChild.data='+ Add ROM';
+if(await navigator.xr?.isSessionSupported('immersive-ar').catch(()=>0))go().catch(()=>rom&&play());else if(rom)play();
 </script></body></html>
